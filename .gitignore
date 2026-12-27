@@ -1,0 +1,7 @@
+/build/
+/out/
+*.log
+*.wav
+*.tmp
+wake-phrase.txt
+.vs/

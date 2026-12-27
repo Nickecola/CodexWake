@@ -1,0 +1,22 @@
+K OW1 D EH0 K S :1.9 @Codex
+K OW1 D EH2 K S :1.9 @Codex
+K OW1 D EH1 K S :1.9 @Codex
+K OW1 D IH0 K S :1.5 @Codex
+K OW1 D AH0 K S :1.8 @Codex
+K OW1 D AE1 K S :1.8 @Codex
+K OW1 D EY1 K S :1.8 @Codex
+K OW0 D EH1 K S :1.8 @Codex
+k òu D EH1 K S :1.8 @Codex
+k ǒu D EH1 K S :1.8 @Codex
+k ōu D EH1 K S :1.8 @Codex
+k òu d é K S :1.7 @Codex
+k ǒu d é K S :1.7 @Codex
+k òu d ài K S :1.7 @Codex
+k ǒu d ài K S :1.7 @Codex
+k òu d é k è s ī @Codex
+k òu d ài k è s ī @Codex
+k ē d é k è s ī @Codex
+k ōu d é k è s ī @Codex
+k òu d í k è s ī @Codex
+k ǒu d ài k ē s ì @Codex
+k ǒu d é k è s ī @Codex
