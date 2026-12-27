@@ -9,19 +9,27 @@ internal sealed class WakeDetector : IDisposable
     private readonly KeywordSpotter spotter;
     private OnlineStream stream;
     private WakePhrase phrase = WakePhrase.None;
+    private Pronunciation pronunciation = Pronunciation.Empty;
     internal string LastMatch { get; private set; }
+
+    internal static OnlineModelConfig Model()
+    {
+        var model = Activator.CreateInstance<OnlineModelConfig>();
+        model.Transducer.Encoder = "encoder-epoch-13-avg-2-chunk-16-left-64.int8.onnx";
+        model.Transducer.Decoder = "decoder-epoch-13-avg-2-chunk-16-left-64.onnx";
+        model.Transducer.Joiner = "joiner-epoch-13-avg-2-chunk-16-left-64.int8.onnx";
+        model.Tokens = "tokens.txt";
+        model.NumThreads = 1;
+        model.Provider = "cpu";
+        return model;
+    }
 
     internal WakeDetector(float score = 1.5f, float threshold = 0.25f)
     {
         var config = Activator.CreateInstance<KeywordSpotterConfig>();
         config.FeatConfig.SampleRate = SampleRate;
         config.FeatConfig.FeatureDim = 80;
-        config.ModelConfig.Transducer.Encoder = "encoder-epoch-13-avg-2-chunk-16-left-64.int8.onnx";
-        config.ModelConfig.Transducer.Decoder = "decoder-epoch-13-avg-2-chunk-16-left-64.onnx";
-        config.ModelConfig.Transducer.Joiner = "joiner-epoch-13-avg-2-chunk-16-left-64.int8.onnx";
-        config.ModelConfig.Tokens = "tokens.txt";
-        config.ModelConfig.NumThreads = 1;
-        config.ModelConfig.Provider = "cpu";
+        config.ModelConfig = Model();
         config.MaxActivePaths = 12;
         config.NumTrailingBlanks = 2;
         config.KeywordsScore = score;
@@ -33,17 +41,20 @@ internal sealed class WakeDetector : IDisposable
 
     internal void Reset()
     {
-        SetPhrase(phrase);
+        SetPhrase(phrase, pronunciation);
     }
 
-    internal void SetPhrase(WakePhrase next)
+    internal void SetPhrase(WakePhrase next, Pronunciation readings = null)
     {
-        var replacement = next == WakePhrase.None ? spotter.CreateStream() : spotter.CreateStream(next.Keyword);
+        readings = readings ?? Pronunciation.Empty;
+        string extra = readings.Keywords(next);
+        var replacement = extra.Length == 0 ? spotter.CreateStream() : spotter.CreateStream(extra);
         if (replacement == null || replacement.Handle == IntPtr.Zero)
             throw new InvalidOperationException("无法加载唤醒词，请换个读音再试。");
         if (stream != null) stream.Dispose();
         stream = replacement;
         phrase = next;
+        pronunciation = readings;
     }
 
     internal bool Accept(byte[] bytes, int count)

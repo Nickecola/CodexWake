@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 internal sealed class PhraseForm : Form
@@ -7,19 +8,27 @@ internal sealed class PhraseForm : Form
     private readonly TextBox text = new TextBox();
     private readonly Label result = new Label();
     private readonly ProgressBar volume = new ProgressBar();
-    private readonly Action<WakePhrase, bool> apply;
+    private readonly Action<WakePhrase, Pronunciation, bool> apply;
+    private readonly Button learn, reset, test, save;
+    private readonly Label count;
+    private Pronunciation readings;
+    private byte[] recording;
+    private int recordedBytes;
+    private bool processing;
     private readonly Color teal = Color.FromArgb(13, 112, 105);
     private int hits;
 
-    internal PhraseForm(WakePhrase saved, Action<WakePhrase, bool> apply, bool listening)
+    internal PhraseForm(WakePhrase saved, Pronunciation previous,
+        Action<WakePhrase, Pronunciation, bool> apply, bool listening)
     {
         this.apply = apply;
+        readings = previous;
         Text = "Codex 语音唤醒";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Font = new Font("Microsoft YaHei UI", 10);
         BackColor = Color.White;
         ForeColor = Color.FromArgb(26, 46, 50);
-        ClientSize = new Size(478, 335);
+        ClientSize = new Size(478, 426);
         StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
@@ -36,18 +45,35 @@ internal sealed class PhraseForm : Form
         var clear = MakeButton("清空", 374, 92, 78);
         clear.Click += (s, e) => { text.Clear(); text.Focus(); };
         Caption("建议用 3 至 6 个汉字，例如“小助手”，也可用 Hello Luna。", 23, 134, 445, 26);
-        volume.SetBounds(26, 172, 426, 8);
+        learn = MakeButton("学习我的读法", 26, 173, 142);
+        reset = MakeButton("重置读法", 180, 173, 106);
+        count = Caption("", 295, 181, 164, 26);
+        learn.Click += (s, e) => {
+            recording = new byte[3 * WakeDetector.SampleRate * 2];
+            recordedBytes = 0;
+            SetBusy(true);
+            result.ForeColor = teal;
+            result.Text = "请现在说一次 Codex。";
+        };
+        reset.Click += (s, e) => {
+            readings = Pronunciation.Empty;
+            TryApply(false);
+            UpdateCount();
+        };
+        UpdateCount();
+        Caption("每次学习只听 3 秒。可重复学习，最多保留 3 种读法。", 23, 217, 440, 27);
+        volume.SetBounds(26, 255, 426, 8);
         Controls.Add(volume);
-        result.SetBounds(23, 193, 434, 62);
+        result.SetBounds(23, 276, 434, 72);
         Controls.Add(result);
         result.Text = listening ? "现在可以试喊 Codex。修改后点“试喊”测试新词。\n窗口打开时只显示识别结果，不会新建聊天。" :
             "监听已暂停。可以先保存唤醒词，恢复监听后再试喊。";
-        var test = MakeButton("试喊", 26, 273, 100);
-        test.Enabled = listening;
+        test = MakeButton("试喊", 26, 363, 100);
+        test.Enabled = learn.Enabled = listening;
         test.Click += (s, e) => TryApply(false);
-        var cancel = MakeButton("取消", 254, 273, 92);
+        var cancel = MakeButton("取消", 254, 363, 92);
         cancel.Click += (s, e) => Close();
-        var save = MakeButton("保存", 358, 273, 94);
+        save = MakeButton("保存", 358, 363, 94);
         save.FlatStyle = FlatStyle.Flat;
         save.FlatAppearance.BorderSize = 0;
         save.ForeColor = Color.White;
@@ -77,7 +103,7 @@ internal sealed class PhraseForm : Form
     {
         try {
             var candidate = WakePhrase.Parse(text.Text);
-            apply(candidate, save);
+            apply(candidate, readings, save);
             if (save) { Close(); return; }
             hits = 0;
             result.ForeColor = teal;
@@ -89,12 +115,73 @@ internal sealed class PhraseForm : Form
         }
     }
 
-    internal void UpdateVolume(byte[] samples)
+    private void UpdateCount()
+    {
+        count.Text = "Codex 读法    " + readings.Count + " / 3";
+    }
+
+    private void SetBusy(bool busy)
+    {
+        learn.Enabled = save.Enabled = test.Enabled = reset.Enabled = !busy;
+    }
+
+    internal void InputStopped()
+    {
+        if (recording != null) {
+            recording = null;
+            SetBusy(false);
+        }
+        volume.Value = 0;
+        learn.Enabled = test.Enabled = false;
+        result.Text = "麦克风已暂停。恢复监听后再试喊。";
+    }
+
+    internal bool HandleAudio(byte[] samples)
     {
         int peak = 0;
         for (int i = 0; i + 1 < samples.Length; i += 2)
             peak = Math.Max(peak, Math.Abs((int)BitConverter.ToInt16(samples, i)));
         volume.Value = Math.Min(100, (int)(Math.Sqrt(peak / 14000.0) * 100));
+        if (processing) return true;
+        if (recording == null) {
+            if (!learn.Enabled) {
+                test.Enabled = learn.Enabled = true;
+                result.Text = "麦克风已恢复。请试喊 Codex。";
+            }
+            return false;
+        }
+        int bytes = Math.Min(recording.Length - recordedBytes, samples.Length);
+        Buffer.BlockCopy(samples, 0, recording, recordedBytes, bytes);
+        recordedBytes += bytes;
+        result.Text = "请现在说一次 Codex。剩余 " +
+            ((recording.Length - recordedBytes) / 32000.0).ToString("0.0") + " 秒。\n声音仅在本机内存里处理，不保存录音。";
+        if (recordedBytes == recording.Length) FinishLearning(recording);
+        return true;
+    }
+
+    private async void FinishLearning(byte[] sample)
+    {
+        recording = null;
+        processing = true;
+        result.Text = "正在分析这次读法…";
+        try {
+            var learned = await Task.Run(() => readings.Learn(sample));
+            if (IsDisposed) return;
+            apply(WakePhrase.Parse(text.Text), learned, false);
+            readings = learned;
+            UpdateCount();
+            hits = 0;
+            result.ForeColor = teal;
+            result.Text = "已学到读法。再喊一次 Codex 测试，或再学习一次。\n点“保存”保留读法，点“取消”放弃更改。";
+        } catch (Exception e) {
+            if (IsDisposed) return;
+            result.ForeColor = Color.Firebrick;
+            result.Text = e.Message;
+        } finally {
+            Array.Clear(sample, 0, sample.Length);
+            processing = false;
+            if (!IsDisposed) SetBusy(false);
+        }
     }
 
     internal void Heard(string word)

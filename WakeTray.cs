@@ -20,6 +20,8 @@ internal sealed class WakeTray : ApplicationContext
     private readonly ToolStripMenuItem sensitive = new ToolStripMenuItem("提高灵敏度");
     private readonly string sensitivityFile = Path.Combine(Program.Data, "sensitive");
     private readonly string phraseFile = Path.Combine(Program.Data, "wake-phrase.txt");
+    private readonly string profileFile = Path.Combine(Program.Data, "codex-phones.txt");
+    private Pronunciation profile = Pronunciation.Empty, trial = Pronunciation.Empty;
     private WakePhrase saved = WakePhrase.None, active = WakePhrase.None;
     private PhraseForm editor;
     private readonly Icon icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -95,6 +97,8 @@ internal sealed class WakeTray : ApplicationContext
         tray.Visible = true;
         try { active = saved = WakePhrase.Load(phraseFile); }
         catch (Exception) { Notice("自定义唤醒词读取失败，仍可使用 Codex。请重新设置。"); }
+        try { trial = profile = Pronunciation.Load(profileFile); }
+        catch (Exception) { Notice("个人读法读取失败，已使用内置发音。"); }
         SystemEvents.SessionSwitch += OnSession;
         SystemEvents.PowerModeChanged += OnPower;
         locked = SessionLocked();
@@ -111,13 +115,14 @@ internal sealed class WakeTray : ApplicationContext
             editor.Activate();
             return;
         }
-        editor = new PhraseForm(saved, ApplyPhrase, ListeningAllowed && input != null);
+        editor = new PhraseForm(saved, profile, ApplyPhrase, ListeningAllowed && input != null);
         editor.FormClosed += (sender, e) => {
             Program.Log("Test window closed");
             editor = null;
             if (closing) return;
             active = saved;
-            if (detector != null) detector.SetPhrase(saved);
+            trial = profile;
+            if (detector != null) detector.SetPhrase(saved, profile);
             blockedUntil = clock.ElapsedMilliseconds + 500;
             if (input != null) ShowListening();
         };
@@ -129,14 +134,17 @@ internal sealed class WakeTray : ApplicationContext
         if (input != null) State("试喊模式 · 不会新建聊天");
     }
 
-    private void ApplyPhrase(WakePhrase phrase, bool save)
+    private void ApplyPhrase(WakePhrase phrase, Pronunciation readings, bool save)
     {
-        if (detector != null) detector.SetPhrase(phrase);
+        if (detector != null) detector.SetPhrase(phrase, readings);
         active = phrase;
+        trial = readings;
         if (save) {
             phrase.Save(phraseFile);
+            readings.Save(profileFile);
             saved = phrase;
-            Notice(saved == WakePhrase.None ? "已恢复为只监听 Codex。" : "已保存自定义唤醒词，Codex 仍可使用。");
+            profile = readings;
+            Notice(saved == WakePhrase.None ? "已保存设置，当前只监听 Codex。" : "已保存设置，Codex 和自定义唤醒词均可使用。");
         }
     }
 
@@ -218,7 +226,7 @@ internal sealed class WakeTray : ApplicationContext
             if (detector == null) {
                 detector = sensitive.Checked ? new WakeDetector(1.8f, 0.21f) : new WakeDetector();
             }
-            detector.SetPhrase(active);
+            detector.SetPhrase(active, trial);
             input = new WaveInEvent {
                 DeviceNumber = -1, WaveFormat = new WaveFormat(WakeDetector.SampleRate, 16, 1),
                 BufferMilliseconds = 80, NumberOfBuffers = 4
@@ -246,6 +254,7 @@ internal sealed class WakeTray : ApplicationContext
     private void StopInput()
     {
         if (input == null) return;
+        if (editor != null) editor.InputStopped();
         var old = input;
         input = null;
         old.DataAvailable -= Audio;
@@ -279,7 +288,7 @@ internal sealed class WakeTray : ApplicationContext
                 }
             }
             lastBuffer = captured;
-            if (editor != null) editor.UpdateVolume(data);
+            if (editor != null && editor.HandleAudio(data)) return;
             if (busy || (editor == null && captured < blockedUntil) || clock.ElapsedMilliseconds - captured > 1000) return;
             try {
                 // Periodically release long-lived decoding history at a quiet point.

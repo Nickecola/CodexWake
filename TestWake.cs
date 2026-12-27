@@ -108,6 +108,21 @@ internal static class TestWake
                 WakePhrase.None.Save(path);
                 detector.SetPhrase(WakePhrase.Load(path));
                 if (File.Exists(path) || Detect(detector, Speech(zh, "小爱同学", 0))) failures++;
+                var sample = Speech(en, "Codex", 0);
+                var padded = new byte[3 * 32000];
+                Buffer.BlockCopy(sample, 0, padded, 16000, Math.Min(sample.Length, 64000));
+                var readings = Pronunciation.Empty.Learn(padded);
+                readings.Save(path);
+                var loaded = Pronunciation.Load(path);
+                if (loaded.Count != 1) failures++;
+                detector.SetPhrase(WakePhrase.Parse("小助手"), loaded);
+                if (!Detect(detector, sample) || !Detect(detector, Speech(zh, "小助手", 0))) failures++;
+                if (Detect(detector, Speech(zh, "我在", 0))) failures++;
+                try { readings.Learn(new byte[96000]); failures++; }
+                catch (ArgumentException) { }
+                Pronunciation.Empty.Save(path);
+                if (File.Exists(path)) failures++;
+                Console.WriteLine("Pronunciation learning and reset tested");
                 if (WakePhrase.Parse("  ") != WakePhrase.None) failures++;
                 foreach (string invalid in new [] { "嗨", "qzxzxq", "x @X", "Codex", "1234", new string('天', 40) }) {
                     try { WakePhrase.Parse(invalid); failures++; }

@@ -77,10 +77,15 @@ internal sealed class WakePhrase
 
     internal void Save(string path)
     {
-        if (this == None) { File.Delete(path); return; }
+        SaveText(path, Text);
+    }
+
+    internal static void SaveText(string path, string text)
+    {
+        if (String.IsNullOrEmpty(text)) { File.Delete(path); return; }
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try {
-            File.WriteAllText(temp, Text, new UTF8Encoding(false));
+            File.WriteAllText(temp, text, new UTF8Encoding(false));
             if (File.Exists(path)) File.Replace(temp, path, null);
             else File.Move(temp, path);
         } finally { File.Delete(temp); }

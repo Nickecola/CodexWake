@@ -73,6 +73,6 @@ $stream = [IO.File]::Create("$cache\wake.ico")
 try { $icon.Save($stream) }
 finally { $stream.Dispose(); $icon.Dispose(); $bitmap.Dispose(); $pen.Dispose(); $fill.Dispose(); $graphics.Dispose() }
 $refs += @("/r:$framework\System.Runtime.dll", "/r:$framework\System.Runtime.WindowsRuntime.dll", "/r:$framework\System.Runtime.InteropServices.WindowsRuntime.dll", "/r:$framework\System.Threading.Tasks.dll", "/r:$env:windir\System32\WinMetadata\Windows.System.winmd", "/r:$env:windir\System32\WinMetadata\Windows.Foundation.winmd")
-$common = @("$PSScriptRoot\WakeDetector.cs", "$PSScriptRoot\WakePhrase.cs")
+$common = @("$PSScriptRoot\WakeDetector.cs", "$PSScriptRoot\WakePhrase.cs", "$PSScriptRoot\Pronunciation.cs")
 Build-Program 'winexe' 'CodexWake' ($common + @("$PSScriptRoot\Program.cs", "$PSScriptRoot\WakeTray.cs", "$PSScriptRoot\CodexAction.cs", "$PSScriptRoot\PhraseForm.cs"))
 Build-Program 'exe' 'TestWake' ($common + @("$PSScriptRoot\TestWake.cs"))
