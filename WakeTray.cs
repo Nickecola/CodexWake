@@ -383,9 +383,9 @@ internal sealed class WakeTray : ApplicationContext
         } catch (Exception error) {
             Program.Log("Wake error: " + error.GetType().Name);
             if (request == operation && !closing && !SessionLocked()) {
-                Notice(skydive ? "未能打开 Skydive，请检查桌面应用是否支持此功能。" :
+                Notice(skydive ? "无法直接打开 Skydive。请检查 Windows 开始菜单中是否有 Skydive。" :
                     "语音输入未完成。请检查麦克风和 Codex 桌面应用。");
-                fallback = dictation != null && !dictation.Cancelled;
+                fallback = !skydive && dictation != null && !dictation.Cancelled;
             }
         } finally {
             if (dictation != null) dictation.Dispose();

@@ -5,9 +5,9 @@
 | 唤醒词 | 程序的响应 |
 | --- | --- |
 | **Codex** 或你自定义的词 | 回应“我在”。说出问题后，程序会在本机把语音转为文字，将草稿填入 Codex 新聊天。由你确认发送。 |
-| **Skydive**（Sky Dive，也可以试试“斯凯戴夫”） | 回应“我在”，通过桌面版提供的 `codex://skydive` 入口打开 Skydive，不启动 Codex 听写或新建聊天。 |
+| **Skydive**（Sky Dive，也可以试试“斯凯戴夫”） | 回应“我在”，直接显示 Skydive。Codex 主窗口保持原状，不启动听写或新建聊天。 |
 
-Skydive 需要桌面应用支持。可在托盘菜单点击 **测试打开 Skydive** 检查启动入口。
+Skydive 使用 Windows 开始菜单中的独立应用入口（`OpenAI.Codex_2p2nqsd0c76g0!Skydive`）。它与 Codex 共用桌面版后台进程。可在托盘菜单点击 **测试打开 Skydive** 检查启动入口。如果系统没有注册此入口，程序会提示错误，不会改为打开 Codex 主窗口。
 
 ## 快速开始
 
