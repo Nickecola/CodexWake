@@ -62,6 +62,7 @@ internal static class TestWake
         if (args.Length > 0 && args[0] == "--mic") return Microphone();
         const string en = "Microsoft Zira Desktop";
         const string zh = "Microsoft Huihui Desktop";
+        if (args.Length > 0 && args[0] == "--dictation") return TestDictation(en, zh);
         if (args.Length > 0 && args[0] == "--custom") return CustomTests(en, zh);
         var score = args.Length > 0 ? Single.Parse(args[0]) : 1.5f;
         var threshold = args.Length > 1 ? Single.Parse(args[1]) : 0.25f;
@@ -76,6 +77,48 @@ internal static class TestWake
             Check(detector, zh, null, "Codex");
         }
         Console.WriteLine("Failed expectations: " + failures);
+        return failures == 0 ? 0 : 1;
+    }
+
+    static int TestDictation(string en, string zh)
+    {
+        int failures = 0;
+        string special = "中文 a+b &mode=work #?% /\n下一行";
+        Uri draft = DraftLink.Create(special);
+        string prefix = "codex://threads/new?mode=codex&prompt=";
+        if (!draft.AbsoluteUri.StartsWith(prefix) ||
+            draft.AbsoluteUri.Substring(prefix.Length).Contains("&") ||
+            Uri.UnescapeDataString(draft.AbsoluteUri.Substring(prefix.Length)) != special ||
+            DraftLink.Create("").AbsoluteUri != "codex://threads/new?mode=codex") failures++;
+        var block = new byte[2560];
+        using (var session = new Dictation()) {
+            int steps = 0;
+            while (!session.Accept(block) && steps < 100) steps++;
+            if (steps < 85 || steps > 89 || session.Speaking || session.Finish().Length != 0) failures++;
+            Console.WriteLine("Silence timeout at frame " + (steps + 1));
+        }
+        foreach (string voice in new [] { zh, en }) {
+            byte[] data = Speech(voice, voice == zh ? "请帮我写一个计算器程序。" : "Please help me write a computer program.", 0);
+            using (var session = new Dictation()) {
+                bool finished = false;
+                Array.Clear(block, 0, block.Length);
+                for (int i = 0; i < 8; i++) session.Accept(block);
+                for (int i = 0; !finished && i < data.Length; i += block.Length) {
+                    Array.Clear(block, 0, block.Length);
+                    Buffer.BlockCopy(data, i, block, 0, Math.Min(block.Length, data.Length - i));
+                    finished = session.Accept(block);
+                }
+                Array.Clear(block, 0, block.Length);
+                int trailing = 0;
+                while (!finished && trailing++ < 35) finished = session.Accept(block);
+                var samples = session.Finish();
+                var text = Dictation.Transcribe(samples);
+                Console.WriteLine("{0} / tail={1} / {2}", voice, trailing, text);
+                if (!finished || !session.Speaking || text.IndexOf(voice == zh ? "计算器" : "program",
+                    StringComparison.OrdinalIgnoreCase) < 0 || Array.Exists(samples, v => v != 0)) failures++;
+            }
+        }
+        Console.WriteLine("Dictation failures: " + failures);
         return failures == 0 ? 0 : 1;
     }
 

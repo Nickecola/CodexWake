@@ -1,6 +1,6 @@
 # Codex 语音唤醒
 
-在 Windows 11 登录并解锁后，对着默认麦克风说一声 **Codex**。程序会用系统中文语音说“我在”，并打开桌面版 Codex 的空白新聊天。你还可以添加一个中文、英文或中英混合的唤醒词。之后在新聊天里输入问题，或使用应用自己的语音功能。唤醒程序不会把后续谈话发给 Codex。
+在 Windows 11 登录并解锁后，对着默认麦克风说一声 **Codex**。听到“我在”后说出问题，程序会在本机把语音转为文字，再打开 Codex 桌面版并将草稿填入新聊天。你可以修改文字，**只有你确认后才会发送**。除了 Codex，还可以设置一个中文、英文或中英混合的唤醒词。
 
 ## 快速开始
 
@@ -13,6 +13,15 @@ Set-Location CodexWake
 ```
 
 首次安装会联网下载模型、词典和依赖，核对 SHA-256 后在本地编译。使用系统自带的 .NET Framework，无需 Python、云端语音服务或 API 密钥。如果只想手动启动，首次安装时去掉 `-AutoStart` 参数。更新时会保留已有的登录启动设置。
+
+## 唤醒后语音输入
+
+默认开启。听到回应后，屏幕下方会显示音量和倒计时。等到“请说话”再开口，避免把唤醒词和回应一起写入草稿。
+
+- 说完停顿约 1.6 秒，或点 **完成** 结束听写。每次最多听写约 30 秒。7 秒内没有听到人声时只打开空白聊天。
+- 点 **取消** 或关闭听写窗可放弃这次输入。暂停监听或锁屏会取消未交给桌面版的草稿。
+- 右键托盘图标，取消勾选 **唤醒后自动语音输入** 可以恢复只打开空白聊天。这个选择会保存在本机。
+- 在新聊天里检查文字。听写可能出现错字、漏字，也可能收进周围其他人的话。唤醒程序不会模拟按键或点击发送。
 
 ## 设置和试喊
 
@@ -31,14 +40,16 @@ Set-Location CodexWake
 
 - 如果找不到图标，请检查向上箭头的折叠菜单。
 - **暂停监听**会释放麦克风，选择**恢复监听**可重新启用。锁屏、睡眠时会暂停，解锁或唤醒后恢复。电脑处于睡眠或关机状态时无法语音唤醒。
-- **测试回应并新建聊天**用来单独检查扬声器和应用启动。如果这项能用但喊话没反应，请确认 Windows 默认输入设备和麦克风权限，或勾选**提高灵敏度**。
+- **测试回应并新建聊天**会跳过唤醒词识别，按当前设置开始听写或打开空白新聊天。如果这项能用但喊话没反应，请确认 Windows 默认输入设备和麦克风权限，或勾选**提高灵敏度**。
 - **登录时启动**控制当前用户的启动文件夹快捷方式。**退出**会停止本次运行。想长期停用，请先取消勾选登录时启动，再退出。手动启动可在开始菜单搜索“Codex 语音唤醒”。
 
 唤醒后有 4 秒冷却时间。程序不验证说话人，其他人、视频中的声音和相近读音（例如英文 codec）也可能触发。
 
 ## 本地处理
 
-麦克风数据只在内存中用于匹配唤醒词。程序不保存录音、不转写对话、不上传音频。回应由 Windows 本地语音合成。唤醒时使用固定链接 `codex://threads/new?mode=codex` 打开正式版，链接不包含语音、提示词或项目路径。
+待机时只做唤醒词检测。语音输入开启时，唤醒后的这一段话由本地模型转写。程序不保存录音、不上传音频，也不将转写内容写入自己的日志。回应由 Windows 本地语音合成。
+
+转写完成后，程序通过 Windows 调用 Codex 正式版的 `codex://threads/new?mode=codex` 链接，将文字作为编码后的 `prompt` 参数预填。Windows 和 Codex 桌面版会接触草稿文字，桌面版可能保留草稿。请勿在听写时口述密码等敏感内容。
 
 - 安装目录为 `%LOCALAPPDATA%\Programs\CodexWake`，独立于这个源码目录。
 - `%LOCALAPPDATA%\CodexWake\wake-phrase.txt` 以纯文本形式保存你设置的词。默认留空，不会生成此文件。
@@ -62,6 +73,9 @@ Set-Location CodexWake
 # 验证自定义词、读法学习、静音拒绝、保存、加载和重置
 .\out\TestWake.exe --custom
 
+# 测试静音超时、中英文转写和草稿链接编码，不会打开聊天
+.\out\TestWake.exe --dictation
+
 # 检查默认麦克风 3 秒，仅输出缓冲区数量、峰值和触发次数
 .\out\TestWake.exe --mic
 
@@ -73,4 +87,4 @@ Set-Location CodexWake
 
 ## 依赖
 
-使用 [sherpa-onnx 中英双语关键词识别模型](https://k2-fsa.github.io/sherpa/onnx/kws/pretrained_models/index.html)及其英文发音词典、[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)、[NAudio](https://github.com/naudio/NAudio) 和 [pypinyin](https://github.com/mozillazg/python-pinyin) 的汉字与词组数据。构建脚本只从 pypinyin 安装包提取数据和许可证，生成适合该模型的中文发音表。
+使用 [sherpa-onnx 中英双语关键词识别模型](https://k2-fsa.github.io/sherpa/onnx/kws/pretrained_models/index.html)及其英文发音词典、[SenseVoice](https://k2-fsa.github.io/sherpa/onnx/sense-voice/pretrained.html)、[Silero VAD](https://github.com/snakers4/silero-vad)、[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)、[NAudio](https://github.com/naudio/NAudio) 和 [pypinyin](https://github.com/mozillazg/python-pinyin) 的汉字与词组数据。构建脚本只从 pypinyin 安装包提取数据和许可证，生成适合该模型的中文发音表。

@@ -18,6 +18,11 @@ internal sealed class WakeTray : ApplicationContext
     private readonly ToolStripMenuItem pause = new ToolStripMenuItem("暂停监听");
     private readonly ToolStripMenuItem startup = new ToolStripMenuItem("登录时启动");
     private readonly ToolStripMenuItem sensitive = new ToolStripMenuItem("提高灵敏度");
+    private readonly ToolStripMenuItem dictate = new ToolStripMenuItem("唤醒后自动语音输入");
+    private readonly string noDictation = Path.Combine(Program.Data, "disable-dictation");
+    private DictationForm dictation;
+    private long captureStart;
+    private int operation;
     private readonly string sensitivityFile = Path.Combine(Program.Data, "sensitive");
     private readonly string phraseFile = Path.Combine(Program.Data, "wake-phrase.txt");
     private readonly string profileFile = Path.Combine(Program.Data, "codex-phones.txt");
@@ -60,12 +65,22 @@ internal sealed class WakeTray : ApplicationContext
         menu.Items.Add(status);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("自定义唤醒词与试喊…", null, (s, e) => EditPhrase());
+        menu.Items.Add(dictate);
         menu.Items.Add("测试回应并新建聊天", null, (s, e) => Wake(true));
         menu.Items.Add(pause);
         menu.Items.Add(sensitive);
         menu.Items.Add(startup);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("退出", null, (s, e) => ExitThread());
+        dictate.Checked = !File.Exists(noDictation);
+        dictate.Click += (s, e) => {
+            try {
+                if (dictate.Checked) File.WriteAllText(noDictation, "1");
+                else File.Delete(noDictation);
+                dictate.Checked = !dictate.Checked;
+                if (!dictate.Checked) CancelPendingWake();
+            } catch (Exception error) { Notice(error.Message); }
+        };
         pause.Click += (s, e) => {
             paused = !paused;
             pause.Text = paused ? "恢复监听" : "暂停监听";
@@ -109,6 +124,7 @@ internal sealed class WakeTray : ApplicationContext
 
     private void EditPhrase()
     {
+        if (busy) CancelPendingWake();
         if (editor != null) {
             editor.WindowState = FormWindowState.Normal;
             editor.Show();
@@ -253,6 +269,7 @@ internal sealed class WakeTray : ApplicationContext
 
     private void StopInput()
     {
+        CancelPendingWake();
         if (input == null) return;
         if (editor != null) editor.InputStopped();
         var old = input;
@@ -288,6 +305,10 @@ internal sealed class WakeTray : ApplicationContext
                 }
             }
             lastBuffer = captured;
+            if (dictation != null && captured >= captureStart) {
+                dictation.Accept(data);
+                return;
+            }
             if (editor != null && editor.HandleAudio(data)) return;
             if (busy || (editor == null && captured < blockedUntil) || clock.ElapsedMilliseconds - captured > 1000) return;
             try {
@@ -315,21 +336,58 @@ internal sealed class WakeTray : ApplicationContext
         return true;
     }
 
+    private void CancelPendingWake()
+    {
+        operation++;
+        if (dictation != null && !dictation.IsDisposed) dictation.Close();
+    }
+
     private async void Wake(bool manual)
     {
-        if (busy || locked || suspended || closing || SessionLocked()) return;
+        if (busy || locked || suspended || closing || editor != null || SessionLocked()) return;
+        int request = ++operation;
+        bool fallback = false;
         busy = true;
         blockedUntil = clock.ElapsedMilliseconds + 4000;
         Program.Log(manual ? "Manual test" : "Wake word detected");
         try {
-            Task speech = Task.Run((Action)CodexAction.Respond);
-            await CodexAction.OpenChat();
-            await speech;
-            Program.Log("New chat requested");
+            if (!dictate.Checked || !ListeningAllowed || input == null) {
+                await Task.WhenAll(CodexAction.OpenChat(), Task.Run((Action)CodexAction.Respond));
+                Program.Log("New chat requested");
+                return;
+            }
+            captureStart = Int64.MaxValue;
+            dictation = new DictationForm();
+            dictation.Show();
+            State("语音输入中");
+            await Task.Run((Action)CodexAction.Respond);
+            if (request != operation || dictation.Cancelled || SessionLocked()) return;
+            // Ignore queued audio from the spoken acknowledgement.
+            captureStart = clock.ElapsedMilliseconds + 80;
+            float[] audio = await dictation.StartCapture();
+            if (audio == null || request != operation || dictation.Cancelled) return;
+            string draft = await Task.Run(() => Dictation.Transcribe(audio));
+            if (request != operation || dictation.Cancelled || !ListeningAllowed || SessionLocked()) return;
+            dictation.Hide();
+            await CodexAction.OpenChat(draft);
+            Program.Log(draft.Length == 0 ? "New chat requested (silence)" : "Dictation draft requested");
         } catch (Exception error) {
-            Program.Log("Launch error: " + error.Message);
-            Notice("未能打开 Codex，请检查桌面应用是否已安装。");
-        } finally { busy = false; }
+            Program.Log("Wake error: " + error.GetType().Name);
+            if (request == operation && !closing && !SessionLocked()) {
+                Notice("语音输入未完成。请检查麦克风和 Codex 桌面应用。");
+                fallback = dictation != null && !dictation.Cancelled;
+            }
+        } finally {
+            if (dictation != null) dictation.Dispose();
+            dictation = null;
+            busy = false;
+            blockedUntil = Math.Max(blockedUntil, clock.ElapsedMilliseconds + 500);
+            if (ListeningAllowed && input != null) ShowListening();
+        }
+        if (fallback && request == operation && ListeningAllowed && !SessionLocked()) {
+            try { await CodexAction.OpenChat(); }
+            catch (Exception e) { Program.Log("Launch failed: " + e.GetType().Name); }
+        }
     }
 
     protected override void Dispose(bool disposing)

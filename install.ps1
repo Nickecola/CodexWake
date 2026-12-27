@@ -8,6 +8,7 @@ $startup = Join-Path ([Environment]::GetFolderPath('Startup')) "$label.lnk"
 $files = @('CodexWake.exe', 'NAudio.Core.dll', 'NAudio.WinMM.dll', 'sherpa-onnx.dll',
     'sherpa-onnx-c-api.dll', 'onnxruntime.dll', 'keywords.txt', 'tokens.txt',
     'en.phone', 'zh.phone', 'pypinyin-LICENSE.txt',
+    'silero_vad.onnx', 'dictation.onnx', 'dictation.tokens',
     'encoder-epoch-13-avg-2-chunk-16-left-64.int8.onnx',
     'decoder-epoch-13-avg-2-chunk-16-left-64.onnx', 'joiner-epoch-13-avg-2-chunk-16-left-64.int8.onnx')
 

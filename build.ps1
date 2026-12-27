@@ -12,7 +12,7 @@ function Get-VerifiedArchive($Url, $Hash) {
         Write-Host "Downloading $Url"
         for ($attempt = 1; $attempt -le 3; $attempt++) {
             try {
-                Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile "$file.part" -TimeoutSec 180
+                Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile "$file.part" -TimeoutSec 600
                 if ((Get-FileHash "$file.part").Hash -ne $Hash) { throw "Bad SHA256 for $Url" }
                 Move-Item -LiteralPath "$file.part" -Destination $file -Force
                 break
@@ -40,6 +40,17 @@ $model = 'sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20'
 $file = Get-VerifiedArchive "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/$model.tar.bz2" '68447F4FBC67E70EEE3A93961F36E81E98F47AEF73CE7E7CA00885C6CD3616A6'
 & $tar -xf $file -C $out --strip-components=1 "$model/tokens.txt" "$model/en.phone" "$model/*-chunk-16-left-64.int8.onnx" "$model/decoder-*-chunk-16-left-64.onnx"
 if ($LASTEXITCODE) { throw 'Cannot extract KWS model' }
+$asrBase = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models'
+$vad = Get-VerifiedArchive "$asrBase/silero_vad.onnx" '9E2449E1087496D8D4CABA907F23E0BD3F78D91FA552479BB9C23AC09CBB1FD6'
+Copy-Item -LiteralPath $vad -Destination $out -Force
+$asr = 'sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09'
+$file = Get-VerifiedArchive "$asrBase/$asr.tar.bz2" '7305F7905BFCF77FA0B39388A313F3DA35C68D971661A65475B56FB2162C8E63'
+if (!(Test-Path "$cache\$asr\model.int8.onnx") -or !(Test-Path "$cache\$asr\tokens.txt")) {
+    & $tar -xf $file -C $cache "$asr/model.int8.onnx" "$asr/tokens.txt"
+    if ($LASTEXITCODE) { throw 'Cannot extract dictation model' }
+}
+Copy-Item "$cache\$asr\model.int8.onnx" "$out\dictation.onnx" -Force
+Copy-Item "$cache\$asr\tokens.txt" "$out\dictation.tokens" -Force
 $pinyin = Get-VerifiedArchive 'https://files.pythonhosted.org/packages/b9/7b/4cabc76fcc21c3c7d5c671d8783984d30ac9d3bb387c4ba784fca3cdfa3a/pypinyin-0.55.0-py2.py3-none-any.whl' 'D53B1E8AD2CDB815FB2CB604ED3123372F5A28C6F447571244ACA36FC62A286F'
 & $tar -xf $pinyin -C $cache 'pypinyin/*.json' 'pypinyin-0.55.0.dist-info/licenses/LICENSE.txt'
 if ($LASTEXITCODE) { throw 'Cannot extract pronunciation dictionaries' }
@@ -73,6 +84,6 @@ $stream = [IO.File]::Create("$cache\wake.ico")
 try { $icon.Save($stream) }
 finally { $stream.Dispose(); $icon.Dispose(); $bitmap.Dispose(); $pen.Dispose(); $fill.Dispose(); $graphics.Dispose() }
 $refs += @("/r:$framework\System.Runtime.dll", "/r:$framework\System.Runtime.WindowsRuntime.dll", "/r:$framework\System.Runtime.InteropServices.WindowsRuntime.dll", "/r:$framework\System.Threading.Tasks.dll", "/r:$env:windir\System32\WinMetadata\Windows.System.winmd", "/r:$env:windir\System32\WinMetadata\Windows.Foundation.winmd")
-$common = @("$PSScriptRoot\WakeDetector.cs", "$PSScriptRoot\WakePhrase.cs", "$PSScriptRoot\Pronunciation.cs")
-Build-Program 'winexe' 'CodexWake' ($common + @("$PSScriptRoot\Program.cs", "$PSScriptRoot\WakeTray.cs", "$PSScriptRoot\CodexAction.cs", "$PSScriptRoot\PhraseForm.cs"))
+$common = @("$PSScriptRoot\WakeDetector.cs", "$PSScriptRoot\WakePhrase.cs", "$PSScriptRoot\Pronunciation.cs", "$PSScriptRoot\Dictation.cs")
+Build-Program 'winexe' 'CodexWake' ($common + @("$PSScriptRoot\Program.cs", "$PSScriptRoot\WakeTray.cs", "$PSScriptRoot\CodexAction.cs", "$PSScriptRoot\PhraseForm.cs", "$PSScriptRoot\DictationForm.cs"))
 Build-Program 'exe' 'TestWake' ($common + @("$PSScriptRoot\TestWake.cs"))
