@@ -10,9 +10,18 @@ using Windows.System;
 internal static class CodexAction
 {
     private const string Package = "OpenAI.Codex_2p2nqsd0c76g0";
-    internal static async Task OpenChat(string draft = "")
+    internal static Task OpenChat(string draft = "")
     {
-        Uri link = DraftLink.Create(draft);
+        return Launch(DraftLink.Create(draft), !String.IsNullOrEmpty(draft));
+    }
+
+    internal static Task OpenSkydive()
+    {
+        return Launch(new Uri("codex://skydive"), false);
+    }
+
+    private static async Task Launch(Uri link, bool hasDraft)
+    {
         // The beta and release packages can both register the codex protocol.
         try {
             var options = new LauncherOptions { TargetApplicationPackageFamilyName = Package };
@@ -28,13 +37,12 @@ internal static class CodexAction
             Program.Log("Launcher: " + e.GetType().Name);
         }
         // Keep a private draft out of command-line arguments and third-party URI handlers.
-        if (!String.IsNullOrEmpty(draft)) throw new InvalidOperationException("无法将草稿交给 Codex。");
-        string newChat = link.AbsoluteUri;
+        if (hasDraft) throw new InvalidOperationException("无法将草稿交给 Codex。");
         string alias = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Microsoft", "WindowsApps", Package, "chatgpt-desktop.exe");
         var start = File.Exists(alias)
-            ? new ProcessStartInfo(alias, newChat) { UseShellExecute = false }
-            : new ProcessStartInfo(newChat) { UseShellExecute = true };
+            ? new ProcessStartInfo(alias, link.Host == "skydive" ? "--open-skydive" : link.AbsoluteUri) { UseShellExecute = false }
+            : new ProcessStartInfo(link.AbsoluteUri) { UseShellExecute = true };
         using (Process.Start(start)) { }
     }
 

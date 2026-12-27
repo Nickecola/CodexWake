@@ -18,7 +18,7 @@ internal sealed class WakeTray : ApplicationContext
     private readonly ToolStripMenuItem pause = new ToolStripMenuItem("暂停监听");
     private readonly ToolStripMenuItem startup = new ToolStripMenuItem("登录时启动");
     private readonly ToolStripMenuItem sensitive = new ToolStripMenuItem("提高灵敏度");
-    private readonly ToolStripMenuItem dictate = new ToolStripMenuItem("唤醒后自动语音输入");
+    private readonly ToolStripMenuItem dictate = new ToolStripMenuItem("唤醒 Codex 后自动语音输入");
     private readonly string noDictation = Path.Combine(Program.Data, "disable-dictation");
     private DictationForm dictation;
     private long captureStart;
@@ -26,6 +26,7 @@ internal sealed class WakeTray : ApplicationContext
     private readonly string sensitivityFile = Path.Combine(Program.Data, "sensitive");
     private readonly string phraseFile = Path.Combine(Program.Data, "wake-phrase.txt");
     private readonly string profileFile = Path.Combine(Program.Data, "codex-phones.txt");
+    private readonly string skydiveProfileFile = Path.Combine(Program.Data, "skydive-phones.txt");
     private Pronunciation profile = Pronunciation.Empty, trial = Pronunciation.Empty;
     private WakePhrase saved = WakePhrase.None, active = WakePhrase.None;
     private PhraseForm editor;
@@ -67,6 +68,7 @@ internal sealed class WakeTray : ApplicationContext
         menu.Items.Add("自定义唤醒词与试喊…", null, (s, e) => EditPhrase());
         menu.Items.Add(dictate);
         menu.Items.Add("测试回应并新建聊天", null, (s, e) => Wake(true));
+        menu.Items.Add("测试打开 Skydive", null, (s, e) => Wake(true, true));
         menu.Items.Add(pause);
         menu.Items.Add(sensitive);
         menu.Items.Add(startup);
@@ -112,7 +114,7 @@ internal sealed class WakeTray : ApplicationContext
         tray.Visible = true;
         try { active = saved = WakePhrase.Load(phraseFile); }
         catch (Exception) { Notice("自定义唤醒词读取失败，仍可使用 Codex。请重新设置。"); }
-        try { trial = profile = Pronunciation.Load(profileFile); }
+        try { trial = profile = Pronunciation.Load(profileFile, skydiveProfileFile); }
         catch (Exception) { Notice("个人读法读取失败，已使用内置发音。"); }
         SystemEvents.SessionSwitch += OnSession;
         SystemEvents.PowerModeChanged += OnPower;
@@ -157,17 +159,17 @@ internal sealed class WakeTray : ApplicationContext
         trial = readings;
         if (save) {
             phrase.Save(phraseFile);
-            readings.Save(profileFile);
+            readings.Save(profileFile, skydiveProfileFile);
             saved = phrase;
             profile = readings;
-            Notice(saved == WakePhrase.None ? "已保存设置，当前只监听 Codex。" : "已保存设置，Codex 和自定义唤醒词均可使用。");
+            Notice(saved == WakePhrase.None ? "已保存设置，正在监听 Codex 和 Skydive。" : "设置已保存，自定义词用于唤醒 Codex。");
         }
     }
 
     private void ShowListening()
     {
         if (editor != null) State("试喊模式 · 不会新建聊天");
-        else State(saved == WakePhrase.None ? "正在监听 “Codex”" : "正在监听 Codex 和 “" + saved.Text + "”");
+        else State("正在监听 Codex、Skydive" + (saved == WakePhrase.None ? "" : " 和 “" + saved.Text + "”"));
     }
 
     private void Notice(string message)
@@ -177,7 +179,8 @@ internal sealed class WakeTray : ApplicationContext
 
     private void State(string message)
     {
-        tray.Text = "Codex 语音唤醒 · " + message;
+        string tooltip = "Codex 语音唤醒 · " + message;
+        tray.Text = tooltip.Length > 63 ? tooltip.Substring(0, 62) + "…" : tooltip;
         status.Text = message;
         tray.Icon = ListeningAllowed ? icon : SystemIcons.Information;
     }
@@ -301,7 +304,7 @@ internal sealed class WakeTray : ApplicationContext
                 Program.Log("Listening on default microphone");
                 if (!announced) {
                     announced = true;
-                    Notice("说一声 “Codex” 即可新建聊天。点击托盘图标可暂停监听。");
+                    Notice("说 “Codex” 新建聊天，说 “Skydive” 打开 Skydive。");
                 }
             }
             lastBuffer = captured;
@@ -322,8 +325,9 @@ internal sealed class WakeTray : ApplicationContext
                     }
                 }
                 if (detector.Accept(data, data.Length)) {
-                    if (editor != null) editor.Heard(detector.LastMatch == "Custom" ? active.Text : "Codex");
-                    else Wake(false);
+                    string match = detector.LastMatch;
+                    if (editor != null) editor.Heard(match == "Custom" ? active.Text : match);
+                    else Wake(false, match == "Skydive");
                 }
             } catch (Exception error) { Retry(error.Message); }
         });
@@ -342,7 +346,7 @@ internal sealed class WakeTray : ApplicationContext
         if (dictation != null && !dictation.IsDisposed) dictation.Close();
     }
 
-    private async void Wake(bool manual)
+    private async void Wake(bool manual, bool skydive = false)
     {
         if (busy || locked || suspended || closing || editor != null || SessionLocked()) return;
         int request = ++operation;
@@ -351,6 +355,11 @@ internal sealed class WakeTray : ApplicationContext
         blockedUntil = clock.ElapsedMilliseconds + 4000;
         Program.Log(manual ? "Manual test" : "Wake word detected");
         try {
+            if (skydive) {
+                await Task.WhenAll(CodexAction.OpenSkydive(), Task.Run((Action)CodexAction.Respond));
+                Program.Log("Skydive requested");
+                return;
+            }
             if (!dictate.Checked || !ListeningAllowed || input == null) {
                 await Task.WhenAll(CodexAction.OpenChat(), Task.Run((Action)CodexAction.Respond));
                 Program.Log("New chat requested");
@@ -374,7 +383,8 @@ internal sealed class WakeTray : ApplicationContext
         } catch (Exception error) {
             Program.Log("Wake error: " + error.GetType().Name);
             if (request == operation && !closing && !SessionLocked()) {
-                Notice("语音输入未完成。请检查麦克风和 Codex 桌面应用。");
+                Notice(skydive ? "未能打开 Skydive，请检查桌面应用是否支持此功能。" :
+                    "语音输入未完成。请检查麦克风和 Codex 桌面应用。");
                 fallback = dictation != null && !dictation.Cancelled;
             }
         } finally {

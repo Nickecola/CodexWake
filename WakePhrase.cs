@@ -24,6 +24,8 @@ internal sealed class WakePhrase
             throw new ArgumentException("请输入 32 个字符以内的汉字、英文字母或空格。");
         if (text.Equals("Codex", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Codex 已经启用，请换一个额外的唤醒词。");
+        if (text.Replace(" ", "").Equals("Skydive", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Skydive 是独立唤醒词，请换一个额外的唤醒词。");
 
         // Only phones from the local dictionaries can reach the native recognizer.
         var sounds = new List<string>();

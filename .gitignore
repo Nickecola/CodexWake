@@ -5,4 +5,5 @@
 *.tmp
 wake-phrase.txt
 codex-phones.txt
+skydive-phones.txt
 .vs/

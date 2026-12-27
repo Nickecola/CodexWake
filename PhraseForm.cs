@@ -11,6 +11,8 @@ internal sealed class PhraseForm : Form
     private readonly Action<WakePhrase, Pronunciation, bool> apply;
     private readonly Button learn, reset, test, save;
     private readonly Label count;
+    private readonly ComboBox target = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+    private bool IsSkydive { get { return target.SelectedIndex == 1; } }
     private Pronunciation readings;
     private byte[] recording;
     private int recordedBytes;
@@ -37,7 +39,7 @@ internal sealed class PhraseForm : Form
 
         var title = Caption("自定义唤醒词", 22, 18, 430, 35);
         title.Font = new Font(Font.FontFamily, 15, FontStyle.Bold);
-        Caption("“Codex” 始终可用。另加一个中英文唤醒词，留空可移除。", 23, 57, 438, 27);
+        Caption("下方的额外唤醒词用于 Codex。说 Skydive 可单独打开它。", 23, 57, 440, 27);
         text.SetBounds(26, 94, 338, 34);
         text.Font = new Font(Font.FontFamily, 12);
         text.Text = saved.Text;
@@ -45,28 +47,33 @@ internal sealed class PhraseForm : Form
         var clear = MakeButton("清空", 374, 92, 78);
         clear.Click += (s, e) => { text.Clear(); text.Focus(); };
         Caption("建议用 3 至 6 个汉字，例如“小助手”，也可用 Hello Luna。", 23, 134, 445, 26);
-        learn = MakeButton("学习我的读法", 26, 173, 142);
-        reset = MakeButton("重置读法", 180, 173, 106);
-        count = Caption("", 295, 181, 164, 26);
+        target.Items.AddRange(new object[] { "Codex", "Skydive" });
+        target.SelectedIndex = 0;
+        target.SetBounds(26, 176, 110, 32);
+        Controls.Add(target);
+        learn = MakeButton("学习我的读法", 146, 173, 126);
+        reset = MakeButton("重置读法", 282, 173, 105);
+        count = Caption("", 398, 181, 64, 26);
+        target.SelectedIndexChanged += (s, e) => UpdateCount();
         learn.Click += (s, e) => {
             recording = new byte[3 * WakeDetector.SampleRate * 2];
             recordedBytes = 0;
             SetBusy(true);
             result.ForeColor = teal;
-            result.Text = "请现在说一次 Codex。";
+            result.Text = "请现在说一次 " + target.Text + "。";
         };
         reset.Click += (s, e) => {
-            readings = Pronunciation.Empty;
+            readings = readings.Clear(IsSkydive);
             TryApply(false);
             UpdateCount();
         };
         UpdateCount();
-        Caption("每次学习只听 3 秒。可重复学习，最多保留 3 种读法。", 23, 217, 440, 27);
+        Caption("先选应用再学习。每次听 3 秒，每个应用可保留 3 种读法。", 23, 217, 447, 27);
         volume.SetBounds(26, 255, 426, 8);
         Controls.Add(volume);
         result.SetBounds(23, 276, 434, 72);
         Controls.Add(result);
-        result.Text = listening ? "现在可以试喊 Codex。修改后点“试喊”测试新词。\n窗口打开时只显示识别结果，不会新建聊天。" :
+        result.Text = listening ? "现在可以试喊 Codex 或 Skydive。修改后点“试喊”测试新词。\n此窗口打开时只显示识别结果，不会启动应用。" :
             "监听已暂停。可以先保存唤醒词，恢复监听后再试喊。";
         test = MakeButton("试喊", 26, 363, 100);
         test.Enabled = learn.Enabled = listening;
@@ -107,7 +114,7 @@ internal sealed class PhraseForm : Form
             if (save) { Close(); return; }
             hits = 0;
             result.ForeColor = teal;
-            result.Text = "请试喊 Codex" + (candidate == WakePhrase.None ? "" : " 或 “" + candidate.Text + "”") +
+            result.Text = "请试喊 Codex、Skydive" + (candidate == WakePhrase.None ? "" : " 或 “" + candidate.Text + "”") +
                 "。\n这里只测试识别，点“保存”后生效。";
         } catch (Exception e) {
             result.ForeColor = Color.Firebrick;
@@ -117,12 +124,12 @@ internal sealed class PhraseForm : Form
 
     private void UpdateCount()
     {
-        count.Text = "Codex 读法    " + readings.Count + " / 3";
+        count.Text = (IsSkydive ? readings.SkydiveCount : readings.Count) + " / 3";
     }
 
     private void SetBusy(bool busy)
     {
-        learn.Enabled = save.Enabled = test.Enabled = reset.Enabled = !busy;
+        target.Enabled = learn.Enabled = save.Enabled = test.Enabled = reset.Enabled = !busy;
     }
 
     internal void InputStopped()
@@ -146,14 +153,14 @@ internal sealed class PhraseForm : Form
         if (recording == null) {
             if (!learn.Enabled) {
                 test.Enabled = learn.Enabled = true;
-                result.Text = "麦克风已恢复。请试喊 Codex。";
+                result.Text = "麦克风已恢复。请试喊 Codex 或 Skydive。";
             }
             return false;
         }
         int bytes = Math.Min(recording.Length - recordedBytes, samples.Length);
         Buffer.BlockCopy(samples, 0, recording, recordedBytes, bytes);
         recordedBytes += bytes;
-        result.Text = "请现在说一次 Codex。剩余 " +
+        result.Text = "请现在说一次 " + target.Text + "。剩余 " +
             ((recording.Length - recordedBytes) / 32000.0).ToString("0.0") + " 秒。\n声音仅在本机内存里处理，不保存录音。";
         if (recordedBytes == recording.Length) FinishLearning(recording);
         return true;
@@ -165,14 +172,15 @@ internal sealed class PhraseForm : Form
         processing = true;
         result.Text = "正在分析这次读法…";
         try {
-            var learned = await Task.Run(() => readings.Learn(sample));
+            bool skydive = IsSkydive;
+            var learned = await Task.Run(() => readings.Learn(sample, skydive));
             if (IsDisposed) return;
             apply(WakePhrase.Parse(text.Text), learned, false);
             readings = learned;
             UpdateCount();
             hits = 0;
             result.ForeColor = teal;
-            result.Text = "已学到读法。再喊一次 Codex 测试，或再学习一次。\n点“保存”保留读法，点“取消”放弃更改。";
+            result.Text = "已学到读法。再喊一次 " + target.Text + " 测试，或再学习一次。\n点“保存”保留读法，点“取消”放弃更改。";
         } catch (Exception e) {
             if (IsDisposed) return;
             result.ForeColor = Color.Firebrick;

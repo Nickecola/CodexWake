@@ -62,6 +62,7 @@ internal static class TestWake
         if (args.Length > 0 && args[0] == "--mic") return Microphone();
         const string en = "Microsoft Zira Desktop";
         const string zh = "Microsoft Huihui Desktop";
+        if (args.Length > 0 && args[0] == "--skydive") return TestSkydive(en, zh, args.Length > 1 && args[1] == "--sensitive");
         if (args.Length > 0 && args[0] == "--dictation") return TestDictation(en, zh);
         if (args.Length > 0 && args[0] == "--custom") return CustomTests(en, zh);
         var score = args.Length > 0 ? Single.Parse(args[0]) : 1.5f;
@@ -77,6 +78,32 @@ internal static class TestWake
             Check(detector, zh, null, "Codex");
         }
         Console.WriteLine("Failed expectations: " + failures);
+        return failures == 0 ? 0 : 1;
+    }
+
+    static int TestSkydive(string en, string zh, bool sensitive)
+    {
+        int failures = 0;
+        using (var detector = sensitive ? new WakeDetector(1.8f, 0.21f) : new WakeDetector()) {
+            foreach (string phrase in new [] { "Skydive", "Sky Dive", "Hey Skydive", "斯凯戴夫", "斯盖戴夫" }) {
+                Console.Write(phrase + " ");
+                foreach (int rate in new [] { -2, 0, 2 }) {
+                    bool hit = Detect(detector, Speech(phrase[0] < 128 ? en : zh, phrase, rate));
+                    Console.Write((hit ? detector.LastMatch : "-") + " ");
+                    if (!hit || detector.LastMatch != "Skydive") failures++;
+                }
+                Console.WriteLine();
+            }
+            failures += Check(detector, en, false, "Sky", "Dive", "Skyline", "The sky is blue", "Skype", "Drive");
+            failures += Check(detector, zh, false, "打开网盘", "我在", "现在开始");
+            failures += Check(detector, en, false, "SkyDrive");
+            failures += Check(detector, zh, true, "Skydive");
+            detector.SetPhrase(WakePhrase.Parse("小助手"));
+            if (!Detect(detector, Speech(en, "Skydive", 0)) || detector.LastMatch != "Skydive") failures++;
+            if (!Detect(detector, Speech(en, "Codex", 0)) || detector.LastMatch != "Codex") failures++;
+            if (!Detect(detector, Speech(zh, "小助手", 0)) || detector.LastMatch != "Custom") failures++;
+        }
+        Console.WriteLine("Skydive failures: " + failures);
         return failures == 0 ? 0 : 1;
     }
 
@@ -126,6 +153,7 @@ internal static class TestWake
     {
         int failures = 0;
         var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".txt");
+        var skyPath = path + ".sky";
         try {
             using (var detector = new WakeDetector()) {
                 foreach (string phrase in new [] { "小助手", "你好小智", "Hello Computer", "小爱同学", "你好 Jarvis" }) {
@@ -155,24 +183,31 @@ internal static class TestWake
                 var padded = new byte[3 * 32000];
                 Buffer.BlockCopy(sample, 0, padded, 16000, Math.Min(sample.Length, 64000));
                 var readings = Pronunciation.Empty.Learn(padded);
-                readings.Save(path);
-                var loaded = Pronunciation.Load(path);
-                if (loaded.Count != 1) failures++;
+                var sky = Speech(en, "Skydive", 0);
+                Array.Clear(padded, 0, padded.Length);
+                Buffer.BlockCopy(sky, 0, padded, 16000, Math.Min(sky.Length, 64000));
+                readings = readings.Learn(padded, true);
+                readings.Save(path, skyPath);
+                var loaded = Pronunciation.Load(path, skyPath);
+                if (loaded.Count != 1 || loaded.SkydiveCount != 1) failures++;
+                if (loaded.Clear(true).Count != 1 || loaded.Clear(true).SkydiveCount != 0) failures++;
+                if (loaded.Clear(false).SkydiveCount != 1 || loaded.Clear(false).Count != 0) failures++;
                 detector.SetPhrase(WakePhrase.Parse("小助手"), loaded);
+                if (!Detect(detector, sky) || detector.LastMatch != "Skydive") failures++;
                 if (!Detect(detector, sample) || !Detect(detector, Speech(zh, "小助手", 0))) failures++;
                 if (Detect(detector, Speech(zh, "我在", 0))) failures++;
                 try { readings.Learn(new byte[96000]); failures++; }
                 catch (ArgumentException) { }
-                Pronunciation.Empty.Save(path);
-                if (File.Exists(path)) failures++;
+                Pronunciation.Empty.Save(path, skyPath);
+                if (File.Exists(path) || File.Exists(skyPath)) failures++;
                 Console.WriteLine("Pronunciation learning and reset tested");
                 if (WakePhrase.Parse("  ") != WakePhrase.None) failures++;
-                foreach (string invalid in new [] { "嗨", "qzxzxq", "x @X", "Codex", "1234", new string('天', 40) }) {
+                foreach (string invalid in new [] { "嗨", "qzxzxq", "x @X", "Codex", "Skydive", "sky dive", "1234", new string('天', 40) }) {
                     try { WakePhrase.Parse(invalid); failures++; }
                     catch (ArgumentException) { }
                 }
             }
-        } finally { File.Delete(path); }
+        } finally { File.Delete(path); File.Delete(skyPath); }
         Console.WriteLine("Custom test failures: " + failures);
         return failures == 0 ? 0 : 1;
     }

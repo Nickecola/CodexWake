@@ -67,8 +67,10 @@ internal sealed class WakeDetector : IDisposable
             spotter.Decode(stream);
             string match = spotter.GetResult(stream).Keyword;
             if (!String.IsNullOrEmpty(match)) {
-                LastMatch = match;
                 Reset();
+                // A competing SkyDrive pronunciation absorbs the near-homophone.
+                if (match != "Codex" && match != "Skydive" && match != "Custom") return false;
+                LastMatch = match;
                 return true;
             }
         }

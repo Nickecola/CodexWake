@@ -22,3 +22,14 @@ k ōu d é k è s ī @Codex
 k òu d í k è s ī @Codex
 k ǒu d ài k ē s ì @Codex
 k ǒu d é k è s ī @Codex
+S K AY1 D AY0 V :1.9 @Skydive
+S K AY1 D AY1 V :2.1 #0.18 @Skydive
+S K AY1 D AY1 AH1 V :1.85 @Skydive
+S K AY1 D AY2 V :1.9 @Skydive
+S K AY1 D AY1 F :1.75 @Skydive
+S K AY1 d ài f ū :1.7 @Skydive
+s ī k ǎi d ài f ū @Skydive
+s ī g ài d ài f ū @Skydive
+s ī k āi d ài f ū @Skydive
+s ī k ǎi d á f ū @Skydive
+S K AY1 D R AY1 V :1.8 @Ignore
